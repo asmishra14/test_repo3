@@ -1,0 +1,117 @@
+
+------------------------------------------------------------
+[0:00-0:10]  SLIDE 1 - SET THE STAGE
+------------------------------------------------------------
+- Every match photo is resized to 800x600 and cut into an
+  8x8 grid = 64 cells.
+- From each cell we extract a 135-dimensional hand-crafted
+  feature vector - no deep learning, fully interpretable.
+- The classifier then labels each cell: which team, or
+  background (class 0).
+
+One-liner: "We turn every cell into 135 numbers that describe
+its colour, texture, shape and any text on it."
+
+
+------------------------------------------------------------
+[0:10-0:30]  SLIDE 2 - WHAT FEATURES & WHY  (Figure 1: bar chart)
+------------------------------------------------------------
+Point to the bar chart - the 7 families, biggest to smallest:
+
+1. HSV(Hue, Saturation, and Value) Histogram (64d) - the BIGGEST block.
+   WHY: jersey COLOUR is the strongest cue for the team.
+   Hue=32 bins, Sat=16, Val=16, all L1-normalized so changing
+   stadium light/brightness doesn't break it.
+
+3. LBP(Local Binary Patterns) (10d) + 7. GLCM (4d) - texture pair.
+   WHY: separate patterned fabric from smooth green grass.
+
+
+2. ORB descriptor(Oriented FAST and Rotated BRIEF.) (32d).
+   WHY: captures logos, sharp edges and structure that colour
+   alone misses.
+
+
+4. Colour moments (9d) - mean/std/skew of H,S,V.
+   WHY: a compact colour summary that backs up the histogram.
+
+5. Text features (9d) - MSER blobs, stroke width/colour,
+   edge density.
+   WHY: shirt numbers and sponsor lettering are team hints.
+
+6. Hu moments (7d) - shape of the edge contours.
+   WHY: rotation- and scale-invariant, robust to player pose.
+
+Note to mention: HOG(Histogram of Oriented Gradients) was tried but DROPPED (commented out) to
+keep the vector compact and avoid over-fitting.
+HOG was grayscale (ignoring the dominant colour cue) and was
+compressed to 9 global statistics that discard its spatial
+structure, leaving noisy, partly degenerate features (mode ~ 0,
+unstable skew/kurtosis) that merely duplicate LBP/GLCM/ORB. On
+unaligned, background-heavy grid cells this added variance and
+overfitting, lowering test performance - so dropping HOG kept
+the vector compact (135-D) and let the colour-led features work.
+
+Key message: "We deliberately mix colour + texture + shape +
+text so the model can tell apart similar-coloured kits and
+reject grass/crowd background."
+
+
+------------------------------------------------------------
+[0:30-0:50]  SLIDE 3 - HOW MUCH VARIANCE  (Fig 2: donut, Fig 3: PCA curve)
+------------------------------------------------------------
+Figure 2 (donut - share of the feature space):
+- We run StandardScaler before training, so every feature has
+  equal (unit) variance => a family's share of the variance =
+  its share of the dimensions.
+- Colour features (HSV 47.4% + colour moments 6.7%) ~= 54% of
+  the whole feature space -> colour is the dominant signal.
+- ORB ~24%. Texture (LBP 7.4% + GLCM 3.0%), text 6.7% and
+  shape (Hu 5.2%) make up the rest.
+
+Figure 3 (PCA cumulative-variance curve):
+- The histograms are highly redundant (neighbouring bins
+  correlate), so the 135-D space compresses well.
+- For SVM and Logistic Regression we apply PCA(n_components=0.90)
+  -> keep just enough components to explain 90% of the variance.
+- That drops 135 dims to ~29 components (~21% of the size) with
+  almost no information loss - faster, less noise, less overfit.
+
+Key message: "Most of the signal lives in colour, and PCA lets
+us shrink 135 features to about 29 while keeping 90% of the
+variance."
+
+
+------------------------------------------------------------
+[0:50-1:00]  SLIDE 4 - TAKEAWAYS
+------------------------------------------------------------
+- 135-D hand-crafted vector per cell - interpretable, no deep nets.
+- Colour-led design: HSV + moments own ~54% of the signal.
+- Texture (LBP/GLCM), shape (Hu), structure (ORB) and text add
+  robustness for tricky cases.
+- PCA keeps 90% of the variance in ~29 dimensions.
+- Tree models (XGBoost / RandomForest) skip PCA (scale-invariant);
+  distance-based models (SVM / LogReg) use it.
+
+Closing line: "Simple, explainable features - colour does the
+heavy lifting, the rest cleans up the hard cases."
+
+
+------------------------------------------------------------
+QUICK-REFERENCE NUMBERS (if asked)
+------------------------------------------------------------
+Family            Dim    % of feature space
+HSV Histogram      64        47.4%
+ORB descriptor     32        23.7%
+LBP histogram      10         7.4%
+Colour moments      9         6.7%
+Text features       9         6.7%
+Hu moments          7         5.2%
+GLCM                4         3.0%
+TOTAL             135       100.0%
+PCA(0.90): 135 -> ~29 components (90% variance retained)
+
+NOTE: dimension counts and percentages are exact (from the code).
+The ~29-component PCA figure is from representative data; re-run
+feature_analysis.ipynb on the real ipl_features_*.npz for the
+exact count.
